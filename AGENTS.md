@@ -58,13 +58,10 @@ class Table:
 ## Tooling and tests
 
 - Make the code pass `ruff` linting and formatting.
-- Put tests for `ewoksxas` in `src/ewoksxas/<package>/tests/test_<module>.py`. Put tests
-  for the Orange widgets in `tests/test_<widget>_widget.py`.
 - Run `pytest` after each change.
-- Write functional tests for new features. Prefer real data from HDF5 files.
+- Write functional tests for new features. 
 - Before you import a library, verify that it is in `pyproject.toml` or
   `site-packages`.
-- Update the Sphinx `.rst` docs in `doc/` when public behavior changes.
 
 ## Comments
 
