@@ -68,7 +68,10 @@ class Model(ABC):
         fit = least_squares(
             self.objective, self.guess, args=(data,), bounds=self.bounds
         )
-        results = zip(fit.x, _stderr(fit), self.parameters.items(), strict=True)
+        weighted: bool = data.sigma is not None
+        std_err = _stderr(fit, weighted)
+        results = zip(fit.x, std_err, self.parameters.items(), strict=True)
+
         fitted_parameters = {
             name: replace(parameter, value=value, stderr=stderr)
             for value, stderr, (name, parameter) in results
@@ -82,6 +85,8 @@ def _redchi(fit: OptimizeResult) -> float:
     return np.sum(np.power(fit.fun, 2) / (fit.fun.size - fit.x.size))
 
 
-def _stderr(fit: OptimizeResult) -> ArrayF64:
+def _stderr(fit: OptimizeResult, weighted: bool = False) -> ArrayF64:
     J = fit.jac
-    return np.sqrt(np.diag(np.linalg.inv(J.T @ J)) * _redchi(fit))
+    if not weighted:
+        return np.sqrt(np.diag(np.linalg.inv(J.T @ J)) * _redchi(fit))
+    return np.sqrt(np.diag(np.linalg.inv(J.T @ J)))
