@@ -1,6 +1,24 @@
+from dataclasses import dataclass
+
+import numpy as np
 import pytest
 
-from dreapspy.data import XYData
+from dreapspy.data import ArrayF64, XYData
+from dreapspy.fit.model import DynamicModel
+
+
+@dataclass(slots=True, frozen=True)
+class _ComponentModel(DynamicModel):
+    """Return a weighted sum of the components ``x`` and ``x**2``."""
+
+    def __call__(self, x: ArrayF64, *weights: float) -> ArrayF64:
+        return np.asarray(weights) @ np.vstack([x, x**2])
+
+
+@pytest.fixture
+def component_model() -> type[_ComponentModel]:
+    """Return a dynamic model class with two components."""
+    return _ComponentModel
 
 
 @pytest.fixture

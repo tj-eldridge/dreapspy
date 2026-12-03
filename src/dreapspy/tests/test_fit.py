@@ -3,7 +3,7 @@ import pytest
 
 from dreapspy.data import XYData
 from dreapspy.fit.linear import LinearModel
-from dreapspy.fit.model import Parameter, Result
+from dreapspy.fit.model import DynamicModel, DynamicParameter, Parameter, Result
 
 
 def _assert_fit(
@@ -130,3 +130,41 @@ def test_fit_respects_bounds(small_data: XYData) -> None:
     result = model.fit(small_data)
     assert result.parameters["slope"].value == pytest.approx(0.5, abs=1e-6)
     assert result.parameters["intercept"].value == pytest.approx(2.0, abs=1e-5)
+
+
+def test_fit_2d_y_shares_parameters_across_datasets() -> None:
+    x = np.linspace(0.0, 2.0, 20)
+    data = XYData(x=x, y=np.vstack([2 * x + 1.0, 2 * x + 1.5]))
+    result = LinearModel().fit(data)
+    slope = result.parameters["slope"]
+    intercept = result.parameters["intercept"]
+    assert (slope.value, intercept.value) == pytest.approx((2.0, 1.25))
+    assert result.fit.fun.size == 40
+
+
+def test_fit_2d_y_with_2d_sigma_matches_stacked_1d_fit() -> None:
+    x = np.linspace(0.0, 2.0, 5)
+    y = np.array([[1.0, 2.2, 2.9, 4.1, 5.0], [1.2, 1.9, 3.1, 3.8, 5.2]])
+    sigma = np.array([[1.0, 2.0, 1.0, 2.0, 1.0], [2.0, 1.0, 2.0, 1.0, 2.0]])
+    stacked = XYData(x=np.tile(x, 2), y=y.ravel(), sigma=sigma.ravel())
+    first = LinearModel().fit(XYData(x=x, y=y, sigma=sigma))
+    second = LinearModel().fit(stacked)
+    for name in ("slope", "intercept"):
+        assert first.parameters[name].value == pytest.approx(
+            second.parameters[name].value
+        )
+        assert first.parameters[name].stderr == pytest.approx(
+            second.parameters[name].stderr
+        )
+
+
+def test_fit_dynamic_model(component_model: type[DynamicModel]) -> None:
+    x = np.linspace(0.0, 2.0, 20)
+    data = XYData(x=x, y=2 * x + 3 * x**2)
+
+    result = component_model(DynamicParameter(guess=[0.0, 0.0])).fit(data)
+
+    (weights,) = result.parameters.values()
+    assert isinstance(weights, DynamicParameter)
+    assert np.allclose(weights.value, [2.0, 3.0])
+    assert weights.stderr == pytest.approx([0.0, 0.0], abs=1e-8)
