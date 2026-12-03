@@ -43,7 +43,7 @@ def test_model_is_abstract() -> None:
 
 
 def test_model_iterates_parameter_names_in_field_order() -> None:
-    assert list(LinearModel()) == ["slope", "intercept"]
+    assert list(p.name for p in LinearModel()) == ["slope", "intercept"]
 
 
 def test_model_parameters() -> None:

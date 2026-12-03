@@ -21,6 +21,31 @@ class Parameter:
 
 
 @dataclass(slots=True, frozen=True)
+class DynamicParameter(Parameter):
+    value: ArrayF64
+    stderr: ArrayF64
+    guess: ArrayF64
+    lower: ArrayF64
+    upper: ArrayF64
+
+    def __init__(
+        self,
+        npts: int,
+        guess: Iterable[float] = (),
+        lower: Iterable[float] = (),
+        upper: Iterable[float] = (),
+    ) -> None:
+        object.__setattr__(self, "value", np.full((npts,), np.nan, dtype=np.float64))
+        object.__setattr__(self, "stderr", np.full((npts,), np.nan, dtype=np.float64))
+        guess = np.zeros(npts, dtype=np.float64) if guess == () else guess
+        object.__setattr__(self, "guess", guess)
+        lower = np.full((npts,), -np.inf, dtype=np.float64) if lower == () else lower
+        object.__setattr__(self, "lower", lower)
+        upper = np.full((npts,), np.inf, dtype=np.float64) if upper == () else upper
+        object.__setattr__(self, "upper", upper)
+
+
+@dataclass(slots=True, frozen=True)
 class Result:
     fit: OptimizeResult
     redchi: float
@@ -38,21 +63,27 @@ class Model(ABC):
     @abstractmethod
     def __call__(self, x: ArrayF64, *args: np.float64) -> ArrayF64: ...
 
-    def __iter__(self) -> Iterator[str]:
-        return (name for name in self.__slots__)
+    def __iter__(self) -> Iterator[Field]:
+        return (_field for _field in fields(self))
 
     @property
     def parameters(self) -> dict[str, Parameter]:
-        return {name: getattr(self, name) for name in self}
+        return {p.name: getattr(self, p.name) for p in self}
 
     @property
-    def guess(self) -> tuple[np.float64, ...]:
-        return tuple(p.guess for p in self.parameters.values())
+    def guess(self) -> tuple[float, ...]:
+        return tuple(
+            x for p in self.parameters.values() for x in np.atleast_1d(p.guess)
+        )
 
     @property
-    def bounds(self) -> tuple[tuple[np.float64, ...], tuple[np.float64, ...]]:
-        lower = tuple(p.lower for p in self.parameters.values())
-        upper = tuple(p.upper for p in self.parameters.values())
+    def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        lower = tuple(
+            x for p in self.parameters.values() for x in np.atleast_1d(p.lower)
+        )
+        upper = tuple(
+            x for p in self.parameters.values() for x in np.atleast_1d(p.upper)
+        )
         return lower, upper
 
     @property
