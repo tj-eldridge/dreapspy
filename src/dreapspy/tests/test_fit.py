@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
+from dreapspy.data import XYData
 from dreapspy.fit.linear import LinearModel
 from dreapspy.fit.model import Parameter, Result
-from dreapspy.utils import XY
 
 
 def _assert_fit(
@@ -23,7 +23,7 @@ def _assert_fit(
 def test_fit_noiseless_line() -> None:
     model = LinearModel()
     x = np.linspace(-5, 5, 100)
-    data = XY(x=x, y=model(x, slope=10, intercept=5.5))
+    data = XYData(x=x, y=model(x, slope=10, intercept=5.5))
 
     result = model.fit(data)
 
@@ -34,7 +34,7 @@ def test_fit_noiseless_line() -> None:
     assert result.redchi == pytest.approx(0, abs=1e-20)
 
 
-def test_fit_unweighted_known_answer(small_data: XY) -> None:
+def test_fit_unweighted_known_answer(small_data: XYData) -> None:
     result = LinearModel().fit(small_data)
     _assert_fit(
         result,
@@ -44,8 +44,8 @@ def test_fit_unweighted_known_answer(small_data: XY) -> None:
     )
 
 
-def test_fit_weighted_uniform_sigma_known_answer(small_data: XY) -> None:
-    data = XY(x=small_data.x, y=small_data.y, sigma=np.full(5, 2.0))
+def test_fit_weighted_uniform_sigma_known_answer(small_data: XYData) -> None:
+    data = XYData(x=small_data.x, y=small_data.y, sigma=np.full(5, 2.0))
     result = LinearModel().fit(data)
     _assert_fit(
         result,
@@ -55,7 +55,7 @@ def test_fit_weighted_uniform_sigma_known_answer(small_data: XY) -> None:
     )
 
 
-def test_fit_weighted_known_answer(weighted_small_data: XY) -> None:
+def test_fit_weighted_known_answer(weighted_small_data: XYData) -> None:
     result = LinearModel().fit(weighted_small_data)
     _assert_fit(
         result,
@@ -65,7 +65,7 @@ def test_fit_weighted_known_answer(weighted_small_data: XY) -> None:
     )
 
 
-def test_fit_norris_certified_values(norris_data: XY) -> None:
+def test_fit_norris_certified_values(norris_data: XYData) -> None:
     result = LinearModel().fit(norris_data)
     _assert_fit(
         result,
@@ -77,8 +77,8 @@ def test_fit_norris_certified_values(norris_data: XY) -> None:
     assert np.sum(result.fit.fun**2) == pytest.approx(26.6173985294224, rel=1e-6)
 
 
-def test_fit_weighted_stderr_does_not_depend_on_y(weighted_small_data: XY) -> None:
-    other = XY(
+def test_fit_weighted_stderr_does_not_depend_on_y(weighted_small_data: XYData) -> None:
+    other = XYData(
         x=weighted_small_data.x,
         y=(9.0, -2.0, 4.0, 0.0, 7.0),
         sigma=weighted_small_data.sigma,
@@ -91,8 +91,8 @@ def test_fit_weighted_stderr_does_not_depend_on_y(weighted_small_data: XY) -> No
         )
 
 
-def test_fit_weighted_stderr_scales_with_sigma(weighted_small_data: XY) -> None:
-    scaled = XY(
+def test_fit_weighted_stderr_scales_with_sigma(weighted_small_data: XYData) -> None:
+    scaled = XYData(
         x=weighted_small_data.x,
         y=weighted_small_data.y,
         sigma=3 * weighted_small_data.sigma,
@@ -109,7 +109,7 @@ def test_fit_weighted_stderr_scales_with_sigma(weighted_small_data: XY) -> None:
     assert second.redchi == pytest.approx(first.redchi / 9)
 
 
-def test_fit_result_keeps_data_and_parameter_settings(small_data: XY) -> None:
+def test_fit_result_keeps_data_and_parameter_settings(small_data: XYData) -> None:
     model = LinearModel(
         slope=Parameter(guess=1.0, lower=-10.0, upper=10.0),
         intercept=Parameter(guess=2.0),
@@ -125,7 +125,7 @@ def test_fit_result_keeps_data_and_parameter_settings(small_data: XY) -> None:
     assert np.isnan(model.slope.value)
 
 
-def test_fit_respects_bounds(small_data: XY) -> None:
+def test_fit_respects_bounds(small_data: XYData) -> None:
     model = LinearModel(slope=Parameter(upper=0.5))
     result = model.fit(small_data)
     assert result.parameters["slope"].value == pytest.approx(0.5, abs=1e-6)

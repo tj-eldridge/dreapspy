@@ -1,10 +1,10 @@
 import pytest
 
-from dreapspy.utils import XY
+from dreapspy.data import XYData
 
 
 @pytest.fixture
-def norris_data() -> XY:
+def norris_data() -> XYData:
     """Return the NIST StRD Norris dataset.
 
     Source: https://www.itl.nist.gov/div898/strd/lls/data/Norris.shtml.
@@ -19,16 +19,16 @@ def norris_data() -> XY:
         0.1, 778.1, 668.8, 339.3, 448.9, 10.8, 557.7, 228.3, 998.0, 888.8, 119.6, 0.3,
         0.6, 557.6, 339.3, 888.0, 998.5, 778.9, 10.2, 117.6, 228.9, 668.4, 449.2, 0.2,
     )  # fmt: skip
-    return XY(x=x, y=y)
+    return XYData(x=x, y=y)
 
 
 @pytest.fixture
-def small_data() -> XY:
+def small_data() -> XYData:
     """Return a 5-point dataset with closed-form least-squares answers."""
-    return XY(x=(0.0, 1.0, 2.0, 3.0, 4.0), y=(1.0, 3.0, 2.0, 5.0, 4.0))
+    return XYData(x=(0.0, 1.0, 2.0, 3.0, 4.0), y=(1.0, 3.0, 2.0, 5.0, 4.0))
 
 
 @pytest.fixture
-def weighted_small_data(small_data: XY) -> XY:
+def weighted_small_data(small_data: XYData) -> XYData:
     """Return the 5-point dataset with non-uniform sigma."""
-    return XY(x=small_data.x, y=small_data.y, sigma=(1.0, 1.0, 2.0, 2.0, 1.0))
+    return XYData(x=small_data.x, y=small_data.y, sigma=(1.0, 1.0, 2.0, 2.0, 1.0))

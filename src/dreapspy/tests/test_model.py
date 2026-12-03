@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from scipy.optimize import OptimizeResult
 
+from dreapspy.data import XYData
 from dreapspy.fit.linear import LinearModel
 from dreapspy.fit.model import Model, Parameter, Result
-from dreapspy.utils import XY
 
 
 def test_parameter_defaults() -> None:
@@ -26,7 +26,7 @@ def test_parameter_is_frozen() -> None:
 
 def test_result_stores_fields() -> None:
     fit = OptimizeResult(x=np.array([1.0]))
-    data = XY(x=[0.0, 1.0], y=[2.0, 3.0])
+    data = XYData(x=[0.0, 1.0], y=[2.0, 3.0])
     parameters = {"a": Parameter(value=1.0)}
     result = Result(fit=fit, redchi=0.5, data=data, parameters=parameters)
     assert result.fit is fit
@@ -58,7 +58,6 @@ def test_model_default_parameters() -> None:
     model = LinearModel()
     assert model.guess == (0.0, 0.0)
     assert model.bounds == ((-np.inf, -np.inf), (np.inf, np.inf))
-    assert all(np.isnan(value) for value in model.values)
 
 
 def test_model_guess_bounds_and_values() -> None:
@@ -68,7 +67,6 @@ def test_model_guess_bounds_and_values() -> None:
     )
     assert model.guess == (2.0, -1.0)
     assert model.bounds == ((0.0, -3.0), (5.0, 3.0))
-    assert model.values == (1.5, -0.5)
 
 
 def test_model_is_frozen() -> None:
@@ -83,12 +81,12 @@ def test_model_call() -> None:
 
 
 def test_objective_unweighted() -> None:
-    data = XY(x=[0.0, 1.0, 2.0], y=[1.0, 4.0, 4.0])
+    data = XYData(x=[0.0, 1.0, 2.0], y=[1.0, 4.0, 4.0])
     residuals = LinearModel().objective((2.0, 1.0), data)
     assert np.allclose(residuals, [0.0, -1.0, 1.0])
 
 
 def test_objective_weighted() -> None:
-    data = XY(x=[0.0, 1.0, 2.0], y=[1.0, 4.0, 4.0], sigma=[1.0, 2.0, 0.5])
+    data = XYData(x=[0.0, 1.0, 2.0], y=[1.0, 4.0, 4.0], sigma=[1.0, 2.0, 0.5])
     residuals = LinearModel().objective((2.0, 1.0), data)
     assert np.allclose(residuals, [0.0, -0.5, 2.0])

@@ -1,14 +1,14 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, replace
+from dataclasses import Field, dataclass, fields, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import OptimizeResult, least_squares
 
-from dreapspy.utils import XY, ArrayF64
-
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
+
+    from dreapspy.data import ArrayF64, XYData
 
 
 @dataclass(slots=True, frozen=True)
@@ -49,7 +49,7 @@ class DynamicParameter(Parameter):
 class Result:
     fit: OptimizeResult
     redchi: float
-    data: XY
+    data: XYData
     parameters: dict[str, Parameter]
 
 
@@ -86,16 +86,14 @@ class Model(ABC):
         )
         return lower, upper
 
-    @property
-    def values(self) -> tuple[np.float64, ...]:
-        return tuple(p.value for p in self.parameters.values())
-
-    def objective(self, parameters: tuple[np.float64, ...], data: XY) -> ArrayF64:
+    def objective(self, parameters: tuple[float, ...], data: XYData) -> ArrayF64:
         if data.sigma is None:
-            return self(data.x, *parameters) - data.y
-        return (self(data.x, *parameters) - data.y) / data.sigma
+            residuals = self(data.x, *parameters) - data.y
+        else:
+            residuals = (self(data.x, *parameters) - data.y) / data.sigma
+        return residuals.ravel()
 
-    def fit(self, data: XY) -> Result:
+    def fit(self, data: XYData) -> Result:
         fit = least_squares(
             self.objective, self.guess, args=(data,), bounds=self.bounds
         )
