@@ -14,12 +14,12 @@ class XYData:
     sigma: ArrayF64 | None = None
 
     def __post_init__(self) -> None:
-        x, y = _order_data(self.x, self.y, name1="x", name2="y")
+        x, y = _orient_by_x(self.x, self.y)
         object.__setattr__(self, "x", x)
         object.__setattr__(self, "y", y)
         if self.sigma is None:
             return
-        sigma, _ = _order_data(self.sigma, self.y, name1="sigma", name2="y")
+        _, sigma = _orient_sigma(self.y, self.sigma)
         object.__setattr__(self, "sigma", sigma)
 
 
@@ -38,40 +38,45 @@ def _is_monotonic(array: ArrayF64) -> bool:
     return bool((d > 0).all() or (d < 0).all())
 
 
-def _ensure_order_by_row(array: Iterable[float]) -> ArrayF64:
-    array = _as_array(array)
-    if _is_1d(array):
-        return array.ravel()
+def _orient_x_by_row(x: Iterable[float]) -> ArrayF64:
+    x = _as_array(x)
+    if _is_1d(x):
+        return x.ravel()
     ordered_axes: tuple[bool, bool] = (
-        _is_monotonic(array[0]),
-        _is_monotonic(array[:, 0]),
+        _is_monotonic(x[0]),
+        _is_monotonic(x[:, 0]),
     )
-    if not any(ordered_axes) or not ordered_axes[0]:
-        return array
-    if not ordered_axes[1]:
-        return array.T
+    if not any(ordered_axes) or not ordered_axes[1]:
+        return x
+    if not ordered_axes[0]:
+        return x.T
     axes_ratio = 0.5
-    if axes_ratio < np.divide(*array.shape) < (1 / axes_ratio):
-        return array
-    return array if np.divide(*array.shape) < axes_ratio else array.T
+    if axes_ratio < np.divide(*x.shape) < (1 / axes_ratio):
+        return x
+    return x if np.divide(*x.shape) < axes_ratio else x.T
 
 
-def _order_data(
-    ref_array: Iterable[float],
-    array: Iterable[float],
-    *,
-    name1: str = "reference array",
-    name2: str = "array",
+def _orient_by_x(x: Iterable[float], y: Iterable[float]) -> tuple[ArrayF64, ArrayF64]:
+    x = _orient_x_by_row(x)
+    y = _as_array(y)
+    if x.shape == y.shape:
+        return x, y
+    if x.shape == y.T.shape:
+        return x, y.T
+    if _is_1d(x) and x.size in y.shape:
+        y = y if x.size == y.shape[1] else y.T
+        return x.ravel(), y
+    raise ValueError(f"x {x.shape} and y {y.shape} have incompatible shapes.")
+
+
+def _orient_sigma(
+    y: Iterable[float],
+    sigma: Iterable[float],
 ) -> tuple[ArrayF64, ArrayF64]:
-    ref_array = _ensure_order_by_row(ref_array)
-    array = _as_array(array)
-    if ref_array.shape == array.shape:
-        return ref_array, array
-    if ref_array.shape == array.T.shape:
-        return ref_array, array.T
-    if _is_1d(ref_array) and ref_array.size in array.shape:
-        array = array if ref_array.size == array.shape[1] else array.T
-        return ref_array.ravel(), array
-    raise ValueError(
-        f"{name1} {ref_array.shape} and {name2} {array.shape} differ in shape."
-    )
+    y = _as_array(y)
+    sigma = _as_array(sigma)
+    if y.size != sigma.size:
+        raise ValueError(f"y {y.shape} and sigma {sigma.shape} are different sizes")
+    if y.shape == sigma.shape:
+        return y, sigma
+    return y, sigma.T
