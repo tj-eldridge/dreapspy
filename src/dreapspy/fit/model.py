@@ -28,21 +28,30 @@ class DynamicParameter(Parameter):
     lower: ArrayF64
     upper: ArrayF64
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
-        npts: int,
+        *,
+        npts: int | None = None,
+        value: Iterable[float] = (),
+        stderr: Iterable[float] = (),
         guess: Iterable[float] = (),
         lower: Iterable[float] = (),
         upper: Iterable[float] = (),
     ) -> None:
-        object.__setattr__(self, "value", np.full((npts,), np.nan, dtype=np.float64))
-        object.__setattr__(self, "stderr", np.full((npts,), np.nan, dtype=np.float64))
-        guess = np.zeros(npts, dtype=np.float64) if guess == () else guess
-        object.__setattr__(self, "guess", guess)
-        lower = np.full((npts,), -np.inf, dtype=np.float64) if lower == () else lower
-        object.__setattr__(self, "lower", lower)
-        upper = np.full((npts,), np.inf, dtype=np.float64) if upper == () else upper
-        object.__setattr__(self, "upper", upper)
+        if npts is None and len(guess) == 0:
+            raise ValueError("npts must be included if guess is not set.")
+        guess = guess if len(guess) > 0 else np.zeros(npts)
+        object.__setattr__(self, "guess", np.asarray(guess, dtype=np.float64))
+        if npts is None:
+            npts = self.guess.size
+        value = np.full((npts,), np.nan) if len(value) == 0 else value
+        object.__setattr__(self, "value", np.asarray(value, dtype=np.float64))
+        stderr = np.full((npts,), np.nan) if len(stderr) == 0 else stderr
+        object.__setattr__(self, "stderr", np.asarray(stderr, dtype=np.float64))
+        lower = np.full((npts,), -np.inf) if len(lower) == 0 else lower
+        object.__setattr__(self, "lower", np.asarray(lower, dtype=np.float64))
+        upper = np.full((npts,), np.inf) if len(upper) == 0 else upper
+        object.__setattr__(self, "upper", np.asarray(upper, dtype=np.float64))
 
 
 @dataclass(slots=True, frozen=True)
@@ -62,6 +71,10 @@ class Model(ABC):
 
     @abstractmethod
     def __call__(self, x: ArrayF64, *args: np.float64) -> ArrayF64: ...
+
+    def __post_init__(self) -> None:
+        if any(f.type == DynamicParameter for f in fields(self)):
+            raise ValueError("Base Model classes cannot have a DynamicParameter.")
 
     def __iter__(self) -> Iterator[Field]:
         return (_field for _field in fields(self))
@@ -113,8 +126,19 @@ class DynamicModel(Model, ABC):
     def __call__(self, x: ArrayF64, *args: np.float64) -> ArrayF64: ...
 
     def __post_init__(self) -> None:
-        if len(fields(self)) > 1:
+        n_dynamic = sum(1 for f in fields(self) if f.type == DynamicParameter)
+        if n_dynamic > 1:
             raise ValueError("DynamicModel classes have only one DynamicParameter.")
+        if any(f.type == Parameter for f in fields(self)):
+            raise ValueError("DynamicModel classes cannot have a base Parameter.")
+
+    @property
+    def parameters(self) -> dict[str, DynamicParameter]:
+        return {
+            f.name: self.dynamic_parameter
+            for f in fields(self)
+            if f.type == DynamicParameter
+        }
 
     @property
     def guess(self) -> tuple[float, ...]:

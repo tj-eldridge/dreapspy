@@ -26,14 +26,20 @@ class XYData:
 def _as_array(array_like: Iterable[float]) -> ArrayF64:
     if not isinstance(array_like, Iterable):
         raise TypeError("array-like object is not iterable.")
-    return np.asarray(array_like, dtype=np.float64)
+    array = np.asarray(array_like, dtype=np.float64).squeeze()
+    if array.ndim > 2:
+        raise ValueError("array-like object has more than 2 dimensions.")
+    return array
 
 
 def _is_1d(array: ArrayF64) -> bool:
-    return 1.0 in array.shape or array.ndim == 1.0
+    return 1 in array.shape or array.ndim == 1
 
 
 def _is_monotonic(array: ArrayF64) -> bool:
+    minimum_array_size: int = 3
+    if array.size < minimum_array_size:
+        return False
     d = np.diff(array)
     return bool((d > 0).all() or (d < 0).all())
 
@@ -75,8 +81,10 @@ def _orient_sigma(
 ) -> tuple[ArrayF64, ArrayF64]:
     y = _as_array(y)
     sigma = _as_array(sigma)
-    if y.size != sigma.size:
-        raise ValueError(f"y {y.shape} and sigma {sigma.shape} are different sizes")
     if y.shape == sigma.shape:
         return y, sigma
-    return y, sigma.T
+    if y.shape == sigma.T.shape:
+        return y, sigma.T
+    if _is_1d(sigma) and sigma.size in y.shape:
+        return y, np.stack([sigma] * (y.size // sigma.size))
+    raise ValueError(f"sigma {sigma.shape} and y {y.shape} have incompatible shapes.")
