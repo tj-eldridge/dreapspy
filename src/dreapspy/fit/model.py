@@ -72,18 +72,12 @@ class Model(ABC):
 
     @property
     def guess(self) -> tuple[float, ...]:
-        return tuple(
-            x for p in self.parameters.values() for x in np.atleast_1d(p.guess)
-        )
+        return tuple(p.guess for p in self.parameters.values())
 
     @property
     def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        lower = tuple(
-            x for p in self.parameters.values() for x in np.atleast_1d(p.lower)
-        )
-        upper = tuple(
-            x for p in self.parameters.values() for x in np.atleast_1d(p.upper)
-        )
+        lower = tuple(p.lower for p in self.parameters.values())
+        upper = tuple(p.upper for p in self.parameters.values())
         return lower, upper
 
     def objective(self, parameters: tuple[float, ...], data: XYData) -> ArrayF64:
@@ -93,17 +87,48 @@ class Model(ABC):
             residuals = (self(data.x, *parameters) - data.y) / data.sigma
         return residuals.ravel()
 
-    def fit(self, data: XYData) -> Result:
-        fit = least_squares(
+    def _calculate_fit(self, data: XYData) -> OptimizeResult:
+        return least_squares(
             self.objective, self.guess, args=(data,), bounds=self.bounds
         )
-        weighted: bool = data.sigma is not None
-        std_err = _stderr(fit, weighted)
-        results = zip(fit.x, std_err, self.parameters.items(), strict=True)
 
+    def fit(self, data: XYData) -> Result:
+        fit = self._calculate_fit(data)
+        std_err = _stderr(fit, data.sigma is not None)
+        results = zip(fit.x, std_err, self.parameters.items(), strict=True)
         fitted_parameters = {
             name: replace(parameter, value=value, stderr=stderr)
             for value, stderr, (name, parameter) in results
+        }
+        return Result(
+            fit=fit, redchi=_redchi(fit), data=data, parameters=fitted_parameters
+        )
+
+
+@dataclass(slots=True, frozen=True)
+class DynamicModel(Model, ABC):
+    dynamic_parameter: DynamicParameter
+
+    @abstractmethod
+    def __call__(self, x: ArrayF64, *args: np.float64) -> ArrayF64: ...
+
+    def __post_init__(self) -> None:
+        if len(fields(self)) > 1:
+            raise ValueError("DynamicModel classes have only one DynamicParameter.")
+
+    @property
+    def guess(self) -> tuple[float, ...]:
+        return tuple(self.dynamic_parameter.guess)
+
+    @property
+    def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        return tuple(self.dynamic_parameter.lower), tuple(self.dynamic_parameter.upper)
+
+    def fit(self, data: XYData) -> Result:
+        fit = self._calculate_fit(data)
+        std_err = _stderr(fit, data.sigma is not None)
+        fitted_parameters = {
+            "d_param": replace(self.dynamic_parameter, value=fit.x, stderr=std_err)
         }
         return Result(
             fit=fit, redchi=_redchi(fit), data=data, parameters=fitted_parameters
