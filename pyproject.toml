@@ -78,5 +78,5 @@ known-first-party = ["dreapspy"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [
-    "dreapspy.fit.model.Parameter", "dreapspy.fit.model.DynamicParameter"
+    "dreapspy.fit.parameter.Parameter", "dreapspy.fit.parameter.DynamicParameter"
 ]

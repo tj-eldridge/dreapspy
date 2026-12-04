@@ -5,14 +5,13 @@ import pytest
 from scipy.optimize import OptimizeResult
 
 from dreapspy.data import XYData
-from dreapspy.fit.linear import LinearModel
+from dreapspy.fit.generic.linear import LinearModel
 from dreapspy.fit.model import (
     DynamicModel,
-    DynamicParameter,
     Model,
-    Parameter,
     Result,
 )
+from dreapspy.fit.parameter import DynamicParameter, Parameter
 
 
 def test_parameter_defaults() -> None:

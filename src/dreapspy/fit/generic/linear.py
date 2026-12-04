@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from dreapspy.fit.model import Model, Parameter
+from dreapspy.fit.model import Model
+from dreapspy.fit.parameter import Parameter
 
 if TYPE_CHECKING:
     from dreapspy.data import ArrayF64

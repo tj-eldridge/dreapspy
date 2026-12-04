@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from dreapspy.data import XYData
-from dreapspy.fit.linear import LinearModel
+from dreapspy.fit.generic.linear import LinearModel
 from dreapspy.fit.model import DynamicModel, DynamicParameter, Parameter, Result
 
 

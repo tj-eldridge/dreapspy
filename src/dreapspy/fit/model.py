@@ -5,53 +5,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.optimize import OptimizeResult, least_squares
 
+from dreapspy.fit.parameter import DynamicParameter, FitResult, Parameter
+
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterator
 
     from dreapspy.data import ArrayF64, XYData
-
-
-@dataclass(slots=True, frozen=True)
-class Parameter:
-    value: float = np.nan
-    stderr: float = np.nan
-    guess: float = 0.0
-    lower: float = -np.inf
-    upper: float = np.inf
-
-
-@dataclass(slots=True, frozen=True)
-class DynamicParameter(Parameter):
-    value: ArrayF64
-    stderr: ArrayF64
-    guess: ArrayF64
-    lower: ArrayF64
-    upper: ArrayF64
-
-    def __init__(  # noqa: PLR0913
-        self,
-        *,
-        npts: int | None = None,
-        value: Iterable[float] = (),
-        stderr: Iterable[float] = (),
-        guess: Iterable[float] = (),
-        lower: Iterable[float] = (),
-        upper: Iterable[float] = (),
-    ) -> None:
-        if npts is None and len(guess) == 0:
-            raise ValueError("npts must be included if guess is not set.")
-        guess = guess if len(guess) > 0 else np.zeros(npts)
-        object.__setattr__(self, "guess", np.asarray(guess, dtype=np.float64))
-        if npts is None:
-            npts = self.guess.size
-        value = np.full((npts,), np.nan) if len(value) == 0 else value
-        object.__setattr__(self, "value", np.asarray(value, dtype=np.float64))
-        stderr = np.full((npts,), np.nan) if len(stderr) == 0 else stderr
-        object.__setattr__(self, "stderr", np.asarray(stderr, dtype=np.float64))
-        lower = np.full((npts,), -np.inf) if len(lower) == 0 else lower
-        object.__setattr__(self, "lower", np.asarray(lower, dtype=np.float64))
-        upper = np.full((npts,), np.inf) if len(upper) == 0 else upper
-        object.__setattr__(self, "upper", np.asarray(upper, dtype=np.float64))
 
 
 @dataclass(slots=True, frozen=True)
@@ -84,20 +43,35 @@ class Model(ABC):
         return {p.name: getattr(self, p.name) for p in self}
 
     @property
+    def fitted_paramters(self) -> dict[str, Parameter]:
+        return {name: p for name, p in self.parameters.items() if not p.is_fixed}
+
+    @property
+    def fixed_parameters(self) -> dict[str, Parameter]:
+        return {name: p for name, p in self.parameters.items() if p.is_fixed}
+
+    @property
     def guess(self) -> tuple[float, ...]:
-        return tuple(p.guess for p in self.parameters.values())
+        return tuple(p.guess for p in self.fitted_paramters.values())
 
     @property
     def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        lower = tuple(p.lower for p in self.parameters.values())
-        upper = tuple(p.upper for p in self.parameters.values())
+        lower = tuple(p.bound.lower for p in self.fitted_paramters.values())
+        upper = tuple(p.bound.upper for p in self.fitted_paramters.values())
         return lower, upper
+
+    def _interweave_fixed(self, parameters: tuple[float, ...]) -> tuple[float, ...]:
+        p_iter = iter(parameters)
+        return tuple(
+            p.fixed_value if p.is_fixed else next(p_iter)
+            for p in self.parameters.values()
+        )
 
     def objective(self, parameters: tuple[float, ...], data: XYData) -> ArrayF64:
         if data.sigma is None:
-            residuals = self(data.x, *parameters) - data.y
+            residuals = self(data.x, *self._interweave_fixed(parameters)) - data.y
         else:
-            residuals = (self(data.x, *parameters) - data.y) / data.sigma
+            residuals = (self(data.x, *self._interweave_fixed(parameters)) - data.y) / data.sigma
         return residuals.ravel()
 
     def _calculate_fit(self, data: XYData) -> OptimizeResult:
@@ -108,14 +82,26 @@ class Model(ABC):
     def fit(self, data: XYData) -> Result:
         fit = self._calculate_fit(data)
         std_err = _stderr(fit, data.sigma is not None)
-        results = zip(fit.x, std_err, self.parameters.items(), strict=True)
+        results = zip(fit.x, std_err, self.fitted_paramters.items(), strict=True)
         fitted_parameters = {
-            name: replace(parameter, value=value, stderr=stderr)
+            name: replace(parameter, fit=FitResult(value, stderr))
             for value, stderr, (name, parameter) in results
         }
+        all_parameters = {**fitted_parameters, **self.fixed_parameters}
         return Result(
-            fit=fit, redchi=_redchi(fit), data=data, parameters=fitted_parameters
+            fit=fit, redchi=_redchi(fit), data=data, parameters=all_parameters
         )
+
+
+def _redchi(fit: OptimizeResult) -> float:
+    return np.sum(np.power(fit.fun, 2) / (fit.fun.size - fit.x.size))
+
+
+def _stderr(fit: OptimizeResult, weighted: bool = False) -> ArrayF64:
+    J = fit.jac
+    if not weighted:
+        return np.sqrt(np.diag(np.linalg.inv(J.T @ J)) * _redchi(fit))
+    return np.sqrt(np.diag(np.linalg.inv(J.T @ J)))
 
 
 @dataclass(slots=True, frozen=True)
@@ -146,25 +132,16 @@ class DynamicModel(Model, ABC):
 
     @property
     def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        return tuple(self.dynamic_parameter.lower), tuple(self.dynamic_parameter.upper)
+        return self.dynamic_parameter.bound.as_tuple()
 
     def fit(self, data: XYData) -> Result:
         fit = self._calculate_fit(data)
         std_err = _stderr(fit, data.sigma is not None)
         fitted_parameters = {
-            "d_param": replace(self.dynamic_parameter, value=fit.x, stderr=std_err)
+            "dynamic_parameter": replace(
+                self.dynamic_parameter, value=fit.x, stderr=std_err
+            )
         }
         return Result(
             fit=fit, redchi=_redchi(fit), data=data, parameters=fitted_parameters
         )
-
-
-def _redchi(fit: OptimizeResult) -> float:
-    return np.sum(np.power(fit.fun, 2) / (fit.fun.size - fit.x.size))
-
-
-def _stderr(fit: OptimizeResult, weighted: bool = False) -> ArrayF64:
-    J = fit.jac
-    if not weighted:
-        return np.sqrt(np.diag(np.linalg.inv(J.T @ J)) * _redchi(fit))
-    return np.sqrt(np.diag(np.linalg.inv(J.T @ J)))
