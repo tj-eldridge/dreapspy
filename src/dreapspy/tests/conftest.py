@@ -4,7 +4,20 @@ import numpy as np
 import pytest
 
 from dreapspy.data import ArrayF64, XYData
-from dreapspy.fit.model import DynamicModel
+from dreapspy.fit.model import DynamicModel, Model
+from dreapspy.fit.parameter import Parameter
+
+
+@dataclass(slots=True, frozen=True)
+class _QuadraticModel(Model):
+    """Return ``a + b * x + c * x**2``."""
+
+    a: Parameter = Parameter()
+    b: Parameter = Parameter()
+    c: Parameter = Parameter()
+
+    def __call__(self, x: ArrayF64, a: float, b: float, c: float) -> ArrayF64:
+        return a + b * x + c * x**2
 
 
 @dataclass(slots=True, frozen=True)
@@ -13,6 +26,12 @@ class _ComponentModel(DynamicModel):
 
     def __call__(self, x: ArrayF64, *weights: float) -> ArrayF64:
         return np.asarray(weights) @ np.vstack([x, x**2])
+
+
+@pytest.fixture
+def quadratic_model() -> type[_QuadraticModel]:
+    """Return a model class with three scalar parameters."""
+    return _QuadraticModel
 
 
 @pytest.fixture

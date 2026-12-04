@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.optimize import OptimizeResult, least_squares
 
-from dreapspy.fit.parameter import DynamicParameter, FitResult, Parameter
+from dreapspy.fit.parameter import DynamicParameter, FitArray, FitResult, Parameter
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
 
     from dreapspy.data import ArrayF64, XYData
 
@@ -32,7 +32,7 @@ class Model(ABC):
     def __call__(self, x: ArrayF64, *args: np.float64) -> ArrayF64: ...
 
     def __post_init__(self) -> None:
-        if any(f.type == DynamicParameter for f in fields(self)):
+        if list(_get_dynamic_fields(self)):
             raise ValueError("Base Model classes cannot have a DynamicParameter.")
 
     def __iter__(self) -> Iterator[Field]:
@@ -43,7 +43,7 @@ class Model(ABC):
         return {p.name: getattr(self, p.name) for p in self}
 
     @property
-    def fitted_paramters(self) -> dict[str, Parameter]:
+    def fitted_parameters(self) -> dict[str, Parameter]:
         return {name: p for name, p in self.parameters.items() if not p.is_fixed}
 
     @property
@@ -52,12 +52,12 @@ class Model(ABC):
 
     @property
     def guess(self) -> tuple[float, ...]:
-        return tuple(p.guess for p in self.fitted_paramters.values())
+        return tuple(p.guess for p in self.fitted_parameters.values())
 
     @property
     def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        lower = tuple(p.bound.lower for p in self.fitted_paramters.values())
-        upper = tuple(p.bound.upper for p in self.fitted_paramters.values())
+        lower = tuple(p.bound.lower for p in self.fitted_parameters.values())
+        upper = tuple(p.bound.upper for p in self.fitted_parameters.values())
         return lower, upper
 
     def _interweave_fixed(self, parameters: tuple[float, ...]) -> tuple[float, ...]:
@@ -71,7 +71,9 @@ class Model(ABC):
         if data.sigma is None:
             residuals = self(data.x, *self._interweave_fixed(parameters)) - data.y
         else:
-            residuals = (self(data.x, *self._interweave_fixed(parameters)) - data.y) / data.sigma
+            residuals = (
+                self(data.x, *self._interweave_fixed(parameters)) - data.y
+            ) / data.sigma
         return residuals.ravel()
 
     def _calculate_fit(self, data: XYData) -> OptimizeResult:
@@ -82,12 +84,15 @@ class Model(ABC):
     def fit(self, data: XYData) -> Result:
         fit = self._calculate_fit(data)
         std_err = _stderr(fit, data.sigma is not None)
-        results = zip(fit.x, std_err, self.fitted_paramters.items(), strict=True)
-        fitted_parameters = {
-            name: replace(parameter, fit=FitResult(value, stderr))
-            for value, stderr, (name, parameter) in results
+        result = zip(fit.x, std_err, strict=True)
+        all_parameters = {
+            name: (
+                replace(parameter, fit=FitResult(value=parameter.fixed_value))
+                if parameter.is_fixed
+                else replace(parameter, fit=FitResult(*next(result)))
+            )
+            for name, parameter in self.parameters.items()
         }
-        all_parameters = {**fitted_parameters, **self.fixed_parameters}
         return Result(
             fit=fit, redchi=_redchi(fit), data=data, parameters=all_parameters
         )
@@ -112,19 +117,15 @@ class DynamicModel(Model, ABC):
     def __call__(self, x: ArrayF64, *args: np.float64) -> ArrayF64: ...
 
     def __post_init__(self) -> None:
-        n_dynamic = sum(1 for f in fields(self) if f.type == DynamicParameter)
+        n_dynamic = sum(1 for f in _get_dynamic_fields(self))
         if n_dynamic > 1:
             raise ValueError("DynamicModel classes have only one DynamicParameter.")
-        if any(f.type == Parameter for f in fields(self)):
+        if any(f.type in (Parameter, "Parameter") for f in fields(self)):
             raise ValueError("DynamicModel classes cannot have a base Parameter.")
 
     @property
     def parameters(self) -> dict[str, DynamicParameter]:
-        return {
-            f.name: self.dynamic_parameter
-            for f in fields(self)
-            if f.type == DynamicParameter
-        }
+        return {f.name: self.dynamic_parameter for f in _get_dynamic_fields(self)}
 
     @property
     def guess(self) -> tuple[float, ...]:
@@ -134,14 +135,23 @@ class DynamicModel(Model, ABC):
     def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
         return self.dynamic_parameter.bound.as_tuple()
 
+    def _interweave_fixed(self, parameters: tuple[float, ...]) -> tuple[float, ...]:
+        return parameters
+
     def fit(self, data: XYData) -> Result:
         fit = self._calculate_fit(data)
         std_err = _stderr(fit, data.sigma is not None)
         fitted_parameters = {
             "dynamic_parameter": replace(
-                self.dynamic_parameter, value=fit.x, stderr=std_err
+                self.dynamic_parameter, fit=FitArray(value=fit.x, stderr=std_err)
             )
         }
         return Result(
             fit=fit, redchi=_redchi(fit), data=data, parameters=fitted_parameters
         )
+
+
+def _get_dynamic_fields(cls: type[Parameter]) -> Generator[Field]:
+    for _field in fields(cls):
+        if _field.type in (DynamicParameter, "DynamicParameter"):
+            yield _field
