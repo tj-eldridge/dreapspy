@@ -5,6 +5,7 @@
 !.readthedocs.yaml
 !.flake8
 !.typings
+!.github
 
 # Byte / compiled / optimized
 *.py[cod]
