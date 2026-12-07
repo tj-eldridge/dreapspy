@@ -51,7 +51,7 @@ class DynamicParameter(Parameter):
                 f"Either lower {lower.shape} or upper {upper.shape} bound arrays "
                 f"should match guess {guess.shape} shape or be a scalar value."
             )
-        Parameter.__init__(self, guess, lower, upper, fixed_value)  # noqa
+        Parameter.__init__(self, guess, lower, upper, fixed_value)
 
     @property
     def bounds(self) -> tuple[ArrayF64, ArrayF64]:
