@@ -1,22 +1,18 @@
 from abc import ABC, abstractmethod
+from collections.abc import Generator, Iterator
 from dataclasses import Field, dataclass, fields
-from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import OptimizeResult, least_squares
 
+from dreapspy.data import ArrayF64
+from dreapspy.data.xy import XYData
 from dreapspy.fit.parameter import (
     DynamicParameter,
     FittedDynamicParameter,
     FittedParameter,
     Parameter,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
-
-    from dreapspy.data import ArrayF64
-    from dreapspy.data.xy import XYData
 
 
 @dataclass(slots=True, frozen=True)
