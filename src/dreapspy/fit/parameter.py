@@ -1,5 +1,4 @@
-from dataclasses import astuple, dataclass
-from enum import StrEnum
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from warnings import warn
 
@@ -12,22 +11,10 @@ if TYPE_CHECKING:
 
 
 @dataclass(slots=True, frozen=True)
-class Bound:
-    lower: float
-    upper: float
-
-
-@dataclass(slots=True, frozen=True)
-class FitResult:
-    value: float = np.nan
-    stderr: float = np.nan
-
-
-@dataclass(slots=True, frozen=True)
 class Parameter:
     guess: float = 0.0
-    bound: Bound = Bound(-np.inf, np.inf)
-    fit: FitResult = FitResult()
+    lower_bound: float = -np.inf
+    upper_bound: float = np.inf
     fixed_value: float | None = None
 
     @property
@@ -36,33 +23,17 @@ class Parameter:
 
 
 @dataclass(slots=True, frozen=True)
-class BoundArray:
-    lower: ArrayF64
-    upper: ArrayF64
-
-    def as_tuple(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        return astuple(self)
-
-    @property
-    def size(self) -> int:
-        return self.lower.size
-
-
-@dataclass(slots=True, frozen=True)
-class FitArray:
-    value: ArrayF64
-    stderr: ArrayF64
-
-    @property
-    def size(self) -> int:
-        return self.value.size
+class FittedParameter:
+    value: float
+    stderr: float
+    constraints: Parameter
 
 
 @dataclass(slots=True, frozen=True)
 class DynamicParameter(Parameter):
     guess: ArrayF64
-    bound: BoundArray
-    fit: FitArray
+    lower_bound: ArrayF64
+    upper_bound: ArrayF64
     fixed_value: None
 
     def __init__(
@@ -70,18 +41,33 @@ class DynamicParameter(Parameter):
         *,
         npts: int | None = None,
         guess: Iterable[float] = (),
-        bound: Iterable[Iterable[float]] | BoundArray = (),
-        fit: Iterable[Iterable[float]] | FitArray = (),
+        lower_bound: Iterable[float] = (),
+        upper_bound: Iterable[float] = (),
         fixed_value: None = None,
     ) -> None:
         guess = np.asarray(guess, dtype=np.float64)
         npts: int = _parse_npts(npts, guess)
         guess: ArrayF64 = _parse_guess(npts, guess)
-        bound: BoundArray = _parse_bound(npts, bound)
-        fit: FitArray = _parse_fit(npts, fit)
-        if not (guess.size == bound.size == fit.size):
-            raise ValueError("Inconsistent input length for DynamicParameters")
-        super().__init__(guess=guess, bound=bound, fit=fit, fixed_value=fixed_value)
+        lower, upper = _parse_bounds(lower_bound, upper_bound)
+        if max(lower.size, upper.size) not in (1, guess.size):
+            raise ValueError(
+                f"Either lower {lower.shape} or upper {upper.shape} bound arrays "
+                f"should match guess {guess.shape} shape or be a scalar value."
+            )
+        super().__init__(
+            guess=guess, lower_bound=lower, upper_bound=upper, fixed_value=fixed_value
+        )
+
+    @property
+    def bounds(self) -> tuple[ArrayF64, ArrayF64]:
+        return self.lower_bound, self.upper_bound
+
+
+@dataclass(slots=True, frozen=True)
+class FittedDynamicParameter:
+    value: ArrayF64
+    stderr: ArrayF64
+    constraints: DynamicParameter
 
 
 def _parse_npts(npts: int | None, guess: ArrayF64) -> int:
@@ -107,69 +93,24 @@ def _parse_guess(npts: int, guess: Iterable[float]) -> ArrayF64:
     return guess if guess.size else np.zeros(npts)
 
 
-class BoundStatus(StrEnum):
-    VALID = "valid"
-    INVALID = "invalid"
-    TRANSPOSED = "transposed"
-    PAIR = "pair"
-    NA = "na"
+def _parse_bounds(
+    lower: Iterable[float], upper: Iterable[float]
+) -> tuple[ArrayF64, ArrayF64]:
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    lower = lower if lower.size else np.asarray(-np.inf)
+    upper = upper if upper.size else np.asarray(np.inf)
 
-
-def _validate_bounds(bound: ArrayF64) -> BoundStatus:
-    n_bounds: int = 2
-    bound = np.atleast_2d(bound)
-    if not bound.size:
-        return BoundStatus.NA
-    if bound.size == n_bounds:
-        return BoundStatus.PAIR
-    if np.all(np.diff(bound, axis=0) > 0) and bound.shape[0] == 2:
-        return BoundStatus.VALID
-    if np.all(np.diff(bound) > 0) and bound.shape[1] == 2:
-        return BoundStatus.TRANSPOSED
-    return BoundStatus.INVALID
-
-
-def _parse_bound(
-    npts: int, bound: Iterable[Iterable[float]] | BoundArray
-) -> BoundArray:
-    if isinstance(bound, BoundArray):
-        return bound
-    bound = np.asarray(bound, dtype=np.float64)
-    bound_status: BoundStatus = _validate_bounds(bound)
-    match bound_status:
-        case BoundStatus.PAIR:
-            return BoundArray(
-                lower=np.full(npts, bound.min(), dtype=np.float64),
-                upper=np.full(npts, bound.max(), dtype=np.float64),
-            )
-        case BoundStatus.VALID:
-            return BoundArray(*bound)
-        case BoundStatus.TRANSPOSED:
-            return BoundArray(*bound.T)
-        case BoundStatus.INVALID:
-            warn(
-                stacklevel=2,
-                category=UserWarning,
-                message=(
-                    f"bounds {bound.shape} are incompatible with guess ({npts}, ), "
-                    f"default bounds (lower=-np.inf, upper=np.inf) applied."
-                ),
-            )
-        case BoundStatus.NA:
-            pass
-    return BoundArray(
-        lower=np.full(npts, -np.inf, dtype=np.float64),
-        upper=np.full(npts, np.inf, dtype=np.float64),
+    if lower.shape == upper.shape or min(lower.size, upper.size) == 1:
+        valid = abs(np.sign(upper - lower).sum()) == max(lower.size, upper.size)
+        if valid:
+            return (lower, upper) if np.all(upper > lower) else (upper, lower)
+    warn(
+        stacklevel=2,
+        category=UserWarning,
+        message=(
+            "lower and upper bounds are invalid or have incompatible shapes, "
+            "default bounds (lower=-np.inf, upper=np.inf) applied."
+        ),
     )
-
-
-def _parse_fit(npts: int, fit: Iterable[Iterable[float]] | FitArray) -> FitArray:
-    if isinstance(fit, FitArray):
-        return fit
-    fit = np.asarray(fit, dtype=np.float64)
-    if fit.size:
-        return FitArray(*fit)
-    return FitArray(
-        value=np.full(npts, np.nan, dtype=np.float64),
-        stderr=np.full(npts, np.nan, dtype=np.float64),
-    )
+    return np.asarray(-np.inf), np.asarray(np.inf)
