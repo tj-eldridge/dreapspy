@@ -1,16 +1,22 @@
 from abc import ABC, abstractmethod
-from dataclasses import Field, dataclass, fields, replace
+from dataclasses import Field, dataclass, fields
 from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import OptimizeResult, least_squares
 
-from dreapspy.fit.parameter import DynamicParameter, FitArray, FitResult, Parameter
+from dreapspy.fit.parameter import (
+    DynamicParameter,
+    FittedDynamicParameter,
+    FittedParameter,
+    Parameter,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
-    from dreapspy.data import ArrayF64, XYData
+    from dreapspy.data import ArrayF64
+    from dreapspy.data.xy import XYData
 
 
 @dataclass(slots=True, frozen=True)
@@ -18,7 +24,7 @@ class Result:
     fit: OptimizeResult
     redchi: float
     data: XYData
-    parameters: dict[str, Parameter]
+    parameters: dict[str, FittedParameter]
 
 
 @dataclass(slots=True, frozen=True)
@@ -56,8 +62,8 @@ class Model(ABC):
 
     @property
     def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        lower = tuple(p.bound.lower for p in self.fitted_parameters.values())
-        upper = tuple(p.bound.upper for p in self.fitted_parameters.values())
+        lower = tuple(p.lower_bound for p in self.fitted_parameters.values())
+        upper = tuple(p.upper_bound for p in self.fitted_parameters.values())
         return lower, upper
 
     def _interweave_fixed(self, parameters: tuple[float, ...]) -> tuple[float, ...]:
@@ -68,13 +74,9 @@ class Model(ABC):
         )
 
     def objective(self, parameters: tuple[float, ...], data: XYData) -> ArrayF64:
-        if data.sigma is None:
-            residuals = self(data.x, *self._interweave_fixed(parameters)) - data.y
-        else:
-            residuals = (
-                self(data.x, *self._interweave_fixed(parameters)) - data.y
-            ) / data.sigma
-        return residuals.ravel()
+        residuals = self(data.x, *self._interweave_fixed(parameters)) - data.y
+        weighted_residuals = residuals if data.sigma is None else residuals / data.sigma
+        return weighted_residuals.ravel()
 
     def _calculate_fit(self, data: XYData) -> OptimizeResult:
         return least_squares(
@@ -85,16 +87,17 @@ class Model(ABC):
         fit = self._calculate_fit(data)
         std_err = _stderr(fit, data.sigma is not None)
         result = zip(fit.x, std_err, strict=True)
-        all_parameters = {
-            name: (
-                replace(parameter, fit=FitResult(value=parameter.fixed_value))
-                if parameter.is_fixed
-                else replace(parameter, fit=FitResult(*next(result)))
-            )
-            for name, parameter in self.parameters.items()
-        }
+        fitted_parameters: dict[str, FittedParameter] = {}
+        for name, parameter in self.parameters.items():
+            if parameter.is_fixed:
+                fitted = FittedParameter(
+                    value=parameter.fixed_value, stderr=np.nan, constraints=parameter
+                )
+            else:
+                fitted = FittedParameter(*next(result), constraints=parameter)
+            fitted_parameters[name] = fitted
         return Result(
-            fit=fit, redchi=_redchi(fit), data=data, parameters=all_parameters
+            fit=fit, redchi=_redchi(fit), data=data, parameters=fitted_parameters
         )
 
 
@@ -132,8 +135,8 @@ class DynamicModel(Model, ABC):
         return tuple(self.dynamic_parameter.guess)
 
     @property
-    def bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
-        return self.dynamic_parameter.bound.as_tuple()
+    def bounds(self) -> tuple[ArrayF64, ArrayF64]:
+        return self.dynamic_parameter.bounds
 
     def _interweave_fixed(self, parameters: tuple[float, ...]) -> tuple[float, ...]:
         return parameters
@@ -142,8 +145,8 @@ class DynamicModel(Model, ABC):
         fit = self._calculate_fit(data)
         std_err = _stderr(fit, data.sigma is not None)
         fitted_parameters = {
-            "dynamic_parameter": replace(
-                self.dynamic_parameter, fit=FitArray(value=fit.x, stderr=std_err)
+            "dynamic_parameter": FittedDynamicParameter(
+                value=fit.x, stderr=std_err, constraints=self.dynamic_parameter
             )
         }
         return Result(

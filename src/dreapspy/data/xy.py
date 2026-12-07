@@ -1,10 +1,11 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
-import numpy.typing as npt
 
-ArrayF64 = npt.NDArray[np.float64]
+if TYPE_CHECKING:
+    from dreapspy.data import ArrayF64
 
 
 @dataclass(slots=True, frozen=True)

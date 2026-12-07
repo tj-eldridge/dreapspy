@@ -1,25 +1,17 @@
 import warnings
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError
 
 import numpy as np
 import pytest
 
-from dreapspy.fit.parameter import (
-    Bound,
-    BoundArray,
-    DynamicParameter,
-    FitArray,
-    FitResult,
-    Parameter,
-)
+from dreapspy.fit.parameter import DynamicParameter, FittedParameter, Parameter
 
 
 def test_parameter_defaults() -> None:
     parameter = Parameter()
     assert parameter.guess == 0.0
-    assert parameter.bound == Bound(-np.inf, np.inf)
-    assert np.isnan(parameter.fit.value)
-    assert np.isnan(parameter.fit.stderr)
+    assert parameter.lower_bound == -np.inf
+    assert parameter.upper_bound == np.inf
     assert parameter.fixed_value is None
     assert not parameter.is_fixed
 
@@ -35,22 +27,10 @@ def test_parameter_is_frozen() -> None:
         parameter.guess = 1.0  # type: ignore[misc]
 
 
-def test_parameter_replace_sets_fit_result() -> None:
-    parameter = replace(Parameter(guess=2.0), fit=FitResult(1.0, 0.1))
-    assert parameter.fit == FitResult(1.0, 0.1)
-    assert parameter.guess == 2.0
-
-
-def test_fit_result_defaults_to_nan() -> None:
-    result = FitResult()
-    assert np.isnan(result.value)
-    assert np.isnan(result.stderr)
-
-
-def test_bound_array_as_tuple() -> None:
-    lower, upper = BoundArray(np.zeros(2), np.ones(2)).as_tuple()
-    assert np.array_equal(lower, [0.0, 0.0])
-    assert np.array_equal(upper, [1.0, 1.0])
+def test_fitted_parameter_is_frozen() -> None:
+    fitted = FittedParameter(value=1.0, stderr=0.1, constraints=Parameter())
+    with pytest.raises(FrozenInstanceError):
+        fitted.value = 2.0  # type: ignore[misc]
 
 
 @pytest.mark.parametrize("npts", [None, 0])
@@ -65,64 +45,18 @@ def test_dynamic_parameter_defaults() -> None:
         parameter = DynamicParameter(npts=3)
     assert isinstance(parameter, Parameter)
     assert np.array_equal(parameter.guess, np.zeros(3))
-    assert np.array_equal(parameter.bound.lower, np.full(3, -np.inf))
-    assert np.array_equal(parameter.bound.upper, np.full(3, np.inf))
-    assert np.isnan(parameter.fit.value).all()
-    assert np.isnan(parameter.fit.stderr).all()
+    assert parameter.lower_bound == -np.inf
+    assert parameter.upper_bound == np.inf
+    assert parameter.bounds == (parameter.lower_bound, parameter.upper_bound)
     assert not parameter.is_fixed
 
 
 def test_dynamic_parameter_takes_size_from_guess() -> None:
-    parameter = DynamicParameter(guess=[1, 2])
-    assert parameter.guess.dtype == np.float64
-    assert np.array_equal(parameter.guess, [1.0, 2.0])
-    assert parameter.bound.lower.shape == (2,)
-    assert parameter.fit.value.shape == (2,)
-    assert np.isnan(parameter.fit.value).all()
-    assert not parameter.is_fixed
-
-
-def test_dynamic_parameter_guess_without_npts_does_not_warn() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        DynamicParameter(guess=[1.0, 2.0])
-
-
-def test_dynamic_parameter_keeps_bounds_and_fit() -> None:
-    parameter = DynamicParameter(
-        guess=np.zeros(2),
-        bound=[[0.0, -1.0], [4.0, 5.0]],
-        fit=[[1.0, 2.0], [0.1, 0.2]],
-    )
-    assert np.array_equal(parameter.bound.lower, [0.0, -1.0])
-    assert np.array_equal(parameter.bound.upper, [4.0, 5.0])
-    assert np.array_equal(parameter.fit.value, [1.0, 2.0])
-    assert np.array_equal(parameter.fit.stderr, [0.1, 0.2])
-
-
-def test_dynamic_parameter_replace_sets_fit_array() -> None:
-    fit = FitArray(np.ones(2), np.full(2, 0.1))
-    parameter = replace(DynamicParameter(guess=[1.0, 2.0]), fit=fit)
-    assert np.array_equal(parameter.fit.value, fit.value)
+        parameter = DynamicParameter(guess=[1, 2])
+    assert parameter.guess.dtype == np.float64
     assert np.array_equal(parameter.guess, [1.0, 2.0])
-
-
-def test_dynamic_parameter_accepts_bound_and_fit_arrays() -> None:
-    bound = BoundArray(np.zeros(2), np.ones(2))
-    fit = FitArray(np.ones(2), np.full(2, 0.1))
-    parameter = DynamicParameter(guess=np.zeros(2), bound=bound, fit=fit)
-    assert parameter.bound is bound
-    assert parameter.fit is fit
-    assert (bound.size, fit.size) == (2, 2)
-
-
-@pytest.mark.parametrize("bound", [(0.0, 5.0), (5.0, 0.0)])
-def test_dynamic_parameter_repeats_single_bound_pair(
-    bound: tuple[float, float],
-) -> None:
-    parameter = DynamicParameter(guess=np.zeros(3), bound=bound)
-    assert np.array_equal(parameter.bound.lower, np.zeros(3))
-    assert np.array_equal(parameter.bound.upper, np.full(3, 5.0))
 
 
 def test_dynamic_parameter_scalar_guess_without_npts() -> None:
@@ -130,87 +64,150 @@ def test_dynamic_parameter_scalar_guess_without_npts() -> None:
 
 
 def test_dynamic_parameter_repeats_scalar_guess() -> None:
-    assert np.array_equal(DynamicParameter(npts=3, guess=1.5).guess, np.full(3, 1.5))
-
-
-def test_dynamic_parameter_scalar_guess_with_npts_does_not_warn() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        DynamicParameter(npts=3, guess=1.5)
+        parameter = DynamicParameter(npts=3, guess=1.5)
+    assert np.array_equal(parameter.guess, np.full(3, 1.5))
 
 
 def test_dynamic_parameter_warns_and_uses_guess_when_npts_does_not_match() -> None:
-    with pytest.warns(UserWarning, match="npts"):
+    with pytest.warns(UserWarning, match="npts") as record:
         parameter = DynamicParameter(npts=3, guess=[1.0, 2.0])
     assert np.array_equal(parameter.guess, [1.0, 2.0])
-    assert parameter.bound.size == 2
+    assert record[0].filename == __file__
 
 
-def test_dynamic_parameter_rejects_fit_of_other_length() -> None:
-    with pytest.raises(ValueError, match="Inconsistent"):
-        DynamicParameter(guess=np.zeros(2), fit=[[1.0, 2.0, 3.0], [0.1, 0.2, 0.3]])
-
-
-def test_dynamic_parameter_rejects_bound_of_other_size() -> None:
-    with pytest.raises(ValueError, match="Inconsistent"):
-        DynamicParameter(guess=np.zeros(2), bound=[[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]])
+@pytest.mark.parametrize("npts", [None, 4])
+def test_dynamic_parameter_rejects_guess_with_more_than_1_dimension(
+    npts: int | None,
+) -> None:
+    with pytest.raises(ValueError, match="must have 1 dimension"):
+        DynamicParameter(npts=npts, guess=np.zeros((2, 2)))
 
 
 @pytest.mark.parametrize(
-    ("bound", "lower", "upper"),
+    ("lower_bound", "upper_bound", "lower", "upper"),
     [
-        ([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]], [0.0, 1.0, 2.0], [3.0, 4.0, 5.0]),
-        ([[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
-        ([[0.0, 5.0], [1.0, 6.0], [2.0, 7.0]], [0.0, 1.0, 2.0], [5.0, 6.0, 7.0]),
-        ([[0.0, 1.0], [0.0, 1.0], [0.0, 1.0]], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
+        (0.0, 5.0, 0.0, 5.0),
+        ([0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [0.0, 1.0, 2.0], [3.0, 4.0, 5.0]),
+        ([0.0], [5.0], 0.0, 5.0),
+        (
+            [[0.0], [1.0], [2.0]],
+            [[3.0], [4.0], [5.0]],
+            [0.0, 1.0, 2.0],
+            [3.0, 4.0, 5.0],
+        ),
+        ([[0.0, 1.0, 2.0]], [3.0, 4.0, 5.0], [0.0, 1.0, 2.0], [3.0, 4.0, 5.0]),
+        (0.0, [1.0, 2.0, 3.0], 0.0, [1.0, 2.0, 3.0]),
+        ([-3.0, -2.0, -1.0], 0.0, [-3.0, -2.0, -1.0], 0.0),
+        (0.0, (), 0.0, np.inf),
+        ((), 0.0, -np.inf, 0.0),
     ],
-    ids=["valid", "valid-equal", "transposed", "transposed-equal"],
+    ids=[
+        "scalars",
+        "arrays",
+        "size-one",
+        "2d-column-arrays",
+        "2d-row-lower",
+        "scalar-lower",
+        "scalar-upper",
+        "lower-only",
+        "upper-only",
+    ],
 )
-def test_dynamic_parameter_keeps_bounds_in_either_layout(
-    bound: list[list[float]], lower: list[float], upper: list[float]
+def test_dynamic_parameter_keeps_valid_bounds(
+    lower_bound: float | list[float],
+    upper_bound: float | list[float],
+    lower: float | list[float],
+    upper: float | list[float],
 ) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        parameter = DynamicParameter(guess=np.zeros(3), bound=bound)
-    assert np.array_equal(parameter.bound.lower, lower)
-    assert np.array_equal(parameter.bound.upper, upper)
+        parameter = DynamicParameter(
+            guess=np.zeros(3), lower_bound=lower_bound, upper_bound=upper_bound
+        )
+    assert parameter.lower_bound.dtype == np.float64
+    assert parameter.lower_bound.shape == np.shape(lower)
+    assert parameter.upper_bound.shape == np.shape(upper)
+    assert np.array_equal(parameter.lower_bound, lower)
+    assert np.array_equal(parameter.upper_bound, upper)
 
 
 @pytest.mark.parametrize(
-    ("bound", "lower", "upper"),
+    ("lower_bound", "upper_bound"),
     [
-        ([[0.0, 1.0], [2.0, 3.0]], [0.0, 1.0], [2.0, 3.0]),
-        ([[0.0, 5.0], [-1.0, 4.0]], [0.0, -1.0], [5.0, 4.0]),
+        ([0.0, 4.0, 2.0], [3.0, 1.0, 5.0]),
+        (1.0, 1.0),
+        ([0.0, 1.0, 2.0], [0.0, 4.0, 5.0]),
+        ([0.0, 1.0], [3.0, 4.0, 5.0]),
+        (5.0, 0.0),
+        ([3.0, 4.0, 5.0], [0.0, 1.0, 2.0]),
+        ([1.0, np.inf, 1.0], [2.0, np.inf, 2.0]),
+        ([[0.0, 1.0], [2.0, 3.0]], [[4.0, 5.0], [6.0, 7.0]]),
     ],
-    ids=["valid", "transposed"],
+    ids=[
+        "mixed-order",
+        "equal-scalars",
+        "one-equal-pair",
+        "different-sizes",
+        "swapped-scalars",
+        "swapped-arrays",
+        "infinite-equal-pair",
+        "2d-arrays",
+    ],
 )
-def test_dynamic_parameter_reads_square_bounds_from_lower_below_upper(
-    bound: list[list[float]], lower: list[float], upper: list[float]
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_dynamic_parameter_warns_and_uses_default_bounds_for_invalid_bounds(
+    lower_bound: float | list[float], upper_bound: float | list[float]
 ) -> None:
-    parameter = DynamicParameter(guess=np.zeros(2), bound=bound)
-    assert np.array_equal(parameter.bound.lower, lower)
-    assert np.array_equal(parameter.bound.upper, upper)
+    with pytest.warns(UserWarning, match="bounds") as record:
+        parameter = DynamicParameter(
+            guess=np.zeros(3), lower_bound=lower_bound, upper_bound=upper_bound
+        )
+    assert [w.filename for w in record] == [__file__]
+    assert parameter.lower_bound == -np.inf
+    assert parameter.upper_bound == np.inf
 
 
 @pytest.mark.parametrize(
-    ("guess", "bound"),
+    ("lower_bound", "upper_bound"),
     [
-        (np.zeros(3), [0.0, 1.0, 2.0]),
-        (np.zeros(2), [[5.0, 0.0], [4.0, -1.0]]),
+        ([0.0, 1.0], [3.0, 4.0]),
+        (0.0, [1.0, 2.0]),
+        ([-2.0, -1.0], 0.0),
+        ([0.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0]),
     ],
-    ids=["one-dimensional", "lower-above-upper"],
+    ids=["shorter-arrays", "shorter-upper", "shorter-lower", "longer-arrays"],
 )
-def test_dynamic_parameter_warns_and_uses_default_bounds_for_invalid_bound(
-    guess: np.ndarray, bound: list[float] | list[list[float]]
+def test_dynamic_parameter_rejects_bounds_of_other_size_than_guess(
+    lower_bound: float | list[float], upper_bound: float | list[float]
 ) -> None:
-    with pytest.warns(UserWarning, match="bounds"):
-        parameter = DynamicParameter(guess=guess, bound=bound)
-    assert np.array_equal(parameter.bound.lower, np.full(guess.size, -np.inf))
-    assert np.array_equal(parameter.bound.upper, np.full(guess.size, np.inf))
+    with pytest.raises(ValueError, match="should match guess"):
+        DynamicParameter(
+            guess=np.zeros(3), lower_bound=lower_bound, upper_bound=upper_bound
+        )
 
 
-def test_dynamic_parameter_npts_sets_size_of_bound_pair() -> None:
-    parameter = DynamicParameter(npts=3, bound=(0.0, 1.0))
-    assert np.array_equal(parameter.guess, np.zeros(3))
-    assert np.array_equal(parameter.bound.lower, np.zeros(3))
-    assert np.array_equal(parameter.bound.upper, np.ones(3))
+def test_dynamic_parameter_compares_bounds_with_npts_when_guess_is_not_given() -> None:
+    with pytest.raises(ValueError, match="should match guess"):
+        DynamicParameter(npts=3, lower_bound=[0.0, 1.0], upper_bound=[3.0, 4.0])
+
+
+def test_dynamic_parameter_compares_bounds_with_guess_when_npts_does_not_match() -> (
+    None
+):
+    with pytest.warns(UserWarning, match="npts"):
+        parameter = DynamicParameter(
+            npts=3, guess=[0.0, 0.0], lower_bound=[0.0, 1.0], upper_bound=[3.0, 4.0]
+        )
+    assert np.array_equal(parameter.lower_bound, [0.0, 1.0])
+    with (
+        pytest.warns(UserWarning, match="npts"),
+        pytest.raises(ValueError, match="should match guess"),
+    ):
+        DynamicParameter(
+            npts=3,
+            guess=[0.0, 0.0],
+            lower_bound=[0.0, 1.0, 2.0],
+            upper_bound=[3.0, 4.0, 5.0],
+        )

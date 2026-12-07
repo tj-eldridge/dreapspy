@@ -1,11 +1,15 @@
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
-from dreapspy.data import ArrayF64, XYData
+from dreapspy.data.xy import XYData
 from dreapspy.fit.model import DynamicModel, Model
 from dreapspy.fit.parameter import Parameter
+
+if TYPE_CHECKING:
+    from dreapspy.data import ArrayF64
 
 
 @dataclass(slots=True, frozen=True)
