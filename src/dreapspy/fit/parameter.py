@@ -79,7 +79,7 @@ def _parse_npts(npts: int | None, guess: ArrayF64) -> int:
         return npts
     if guess.size != npts:
         warn(
-            stacklevel=2,
+            stacklevel=3,
             category=UserWarning,
             message=f"guess {guess.shape} does not match npts ({npts}) input.",
         )
@@ -90,6 +90,8 @@ def _parse_guess(npts: int, guess: Iterable[float]) -> ArrayF64:
     guess = np.asarray(guess, dtype=np.float64)
     if guess.size and not guess.ndim:
         return np.full(npts, guess)
+    if guess.ndim > 1:
+        raise ValueError(f"guess {guess.shape} must have 1 dimension.")
     return guess if guess.size else np.zeros(npts)
 
 
@@ -98,15 +100,15 @@ def _parse_bounds(
 ) -> tuple[ArrayF64, ArrayF64]:
     lower = np.asarray(lower, dtype=np.float64)
     upper = np.asarray(upper, dtype=np.float64)
-    lower = lower if lower.size else np.asarray(-np.inf)
-    upper = upper if upper.size else np.asarray(np.inf)
+    lower = lower.squeeze() if lower.size else np.asarray(-np.inf)
+    upper = upper.squeeze() if upper.size else np.asarray(np.inf)
 
-    if lower.shape == upper.shape or min(lower.size, upper.size) == 1:
-        valid = abs(np.sign(upper - lower).sum()) == max(lower.size, upper.size)
-        if valid:
-            return (lower, upper) if np.all(upper > lower) else (upper, lower)
+    valid_sizes = len({lower.size, upper.size} - {1}) <= 1
+    valid_ndims = max(lower.ndim, upper.ndim) < 2
+    if valid_sizes and valid_ndims and np.all(upper > lower):
+        return lower, upper
     warn(
-        stacklevel=2,
+        stacklevel=3,
         category=UserWarning,
         message=(
             "lower and upper bounds are invalid or have incompatible shapes, "
