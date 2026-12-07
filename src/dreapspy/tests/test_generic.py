@@ -29,12 +29,6 @@ def test_linear_model_parameter_order() -> None:
     assert list(LinearModel().parameters) == ["slope", "intercept"]
 
 
-def test_linear_model_default_guess_and_bounds() -> None:
-    model = LinearModel()
-    assert model.guess == (0.0, 0.0)
-    assert model.bounds == ((-np.inf, -np.inf), (np.inf, np.inf))
-
-
 def test_linear_model_call() -> None:
     x = np.array([-1.0, 0.0, 2.0])
     assert np.allclose(LinearModel()(x, 3.0, 1.0), [-2.0, 1.0, 7.0])

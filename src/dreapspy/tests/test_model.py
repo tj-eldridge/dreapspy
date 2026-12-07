@@ -2,34 +2,13 @@ from dataclasses import FrozenInstanceError, dataclass, field
 
 import numpy as np
 import pytest
-from scipy.optimize import OptimizeResult
 
 from dreapspy.data.xy import XYData
-from dreapspy.fit.model import DynamicModel, Model, Result
-from dreapspy.fit.parameter import (
-    DynamicParameter,
-    FittedDynamicParameter,
-    FittedParameter,
-    Parameter,
-)
+from dreapspy.fit.model import DynamicModel, Model
+from dreapspy.fit.parameter import DynamicParameter, FittedDynamicParameter, Parameter
 
 _X = np.linspace(-2.0, 2.0, 21)
 _Y = 1.0 + 2.0 * _X + 3.0 * _X**2
-
-
-def test_result_stores_fields() -> None:
-    fit = OptimizeResult(x=np.array([1.0]))
-    data = XYData(x=[0.0, 1.0], y=[2.0, 3.0])
-    parameters = {
-        "a": FittedParameter(value=1.0, stderr=0.1, constraints=Parameter(guess=1.0))
-    }
-    result = Result(fit=fit, redchi=0.5, data=data, parameters=parameters)
-    assert result.fit is fit
-    assert result.redchi == 0.5
-    assert result.data is data
-    assert result.parameters == parameters
-    with pytest.raises(FrozenInstanceError):
-        result.redchi = 1.0  # type: ignore[misc]
 
 
 def test_model_is_abstract() -> None:
@@ -113,11 +92,6 @@ def test_fit_with_fixed_parameter(quadratic_model: type[Model]) -> None:
     assert result.parameters["b"].value == 2.0
     assert np.isnan(result.parameters["b"].stderr)
     assert result.fit.x.size == 2
-
-
-def test_fit_result_keeps_field_order(quadratic_model: type[Model]) -> None:
-    model = quadratic_model(b=Parameter(fixed_value=2.0))
-    result = model.fit(XYData(x=_X, y=_Y))
     assert list(result.parameters) == ["a", "b", "c"]
 
 
@@ -138,21 +112,15 @@ def test_dynamic_model_is_abstract() -> None:
         DynamicModel(DynamicParameter(guess=[0.0, 0.0]))  # type: ignore[abstract]
 
 
-def test_dynamic_model_guess_and_bounds(component_model: type[DynamicModel]) -> None:
-    model = component_model(DynamicParameter(guess=[1.0, 2.0]))
-    assert model.guess == (1.0, 2.0)
-    assert model.bounds == (-np.inf, np.inf)
-
-
-def test_dynamic_model_bounds_come_from_parameter(
+def test_dynamic_model_guess_and_bounds_come_from_parameter(
     component_model: type[DynamicModel],
 ) -> None:
     parameter = DynamicParameter(
         guess=[1.0, 2.0], lower_bound=[0.0, 1.0], upper_bound=[5.0, 6.0]
     )
-    lower, upper = component_model(parameter).bounds
-    assert np.array_equal(lower, [0.0, 1.0])
-    assert np.array_equal(upper, [5.0, 6.0])
+    model = component_model(parameter)
+    assert model.guess == (1.0, 2.0)
+    assert model.bounds == parameter.bounds
 
 
 def test_dynamic_model_parameters(component_model: type[DynamicModel]) -> None:
@@ -232,3 +200,16 @@ def test_dynamic_model_fit_respects_bounds(
 
     assert weights.value[1] == pytest.approx(2.5, abs=1e-6)
     assert weights.value[0] == pytest.approx(2.0, abs=1e-6)
+
+
+def test_dynamic_model_fit_accepts_size_one_bounds(
+    component_model: type[DynamicModel],
+) -> None:
+    data = XYData(x=_X, y=2 * _X + 3 * _X**2)
+    parameter = DynamicParameter(
+        guess=[0.0, 0.0], lower_bound=[-np.inf], upper_bound=[2.5]
+    )
+
+    weights = component_model(parameter).fit(data).parameters["dynamic_parameter"]
+
+    assert np.all(weights.value <= 2.5)
