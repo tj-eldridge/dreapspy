@@ -1,13 +1,10 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from warnings import warn
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from dreapspy.data import ArrayF64
+from dreapspy.data import ArrayF64
 
 
 @dataclass(slots=True, frozen=True)
@@ -54,9 +51,7 @@ class DynamicParameter(Parameter):
                 f"Either lower {lower.shape} or upper {upper.shape} bound arrays "
                 f"should match guess {guess.shape} shape or be a scalar value."
             )
-        super().__init__(
-            guess=guess, lower_bound=lower, upper_bound=upper, fixed_value=fixed_value
-        )
+        Parameter.__init__(self, guess, lower, upper, fixed_value)  # noqa
 
     @property
     def bounds(self) -> tuple[ArrayF64, ArrayF64]:

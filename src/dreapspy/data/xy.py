@@ -1,11 +1,9 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from dreapspy.data import ArrayF64
+from dreapspy.data import ArrayF64
 
 
 @dataclass(slots=True, frozen=True)

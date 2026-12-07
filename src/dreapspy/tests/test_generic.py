@@ -1,14 +1,10 @@
-from typing import TYPE_CHECKING
-
 import numpy as np
 import pytest
 
 from dreapspy.data.xy import XYData
 from dreapspy.fit.generic.linear import LinearModel
+from dreapspy.fit.model import Result
 from dreapspy.fit.parameter import Parameter
-
-if TYPE_CHECKING:
-    from dreapspy.fit.model import Result
 
 
 def _assert_fit(
