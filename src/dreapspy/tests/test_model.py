@@ -4,9 +4,14 @@ import numpy as np
 import pytest
 from scipy.optimize import OptimizeResult
 
-from dreapspy.data import XYData
+from dreapspy.data.xy import XYData
 from dreapspy.fit.model import DynamicModel, Model, Result
-from dreapspy.fit.parameter import Bound, DynamicParameter, Parameter
+from dreapspy.fit.parameter import (
+    DynamicParameter,
+    FittedDynamicParameter,
+    FittedParameter,
+    Parameter,
+)
 
 _X = np.linspace(-2.0, 2.0, 21)
 _Y = 1.0 + 2.0 * _X + 3.0 * _X**2
@@ -15,7 +20,9 @@ _Y = 1.0 + 2.0 * _X + 3.0 * _X**2
 def test_result_stores_fields() -> None:
     fit = OptimizeResult(x=np.array([1.0]))
     data = XYData(x=[0.0, 1.0], y=[2.0, 3.0])
-    parameters = {"a": Parameter(guess=1.0)}
+    parameters = {
+        "a": FittedParameter(value=1.0, stderr=0.1, constraints=Parameter(guess=1.0))
+    }
     result = Result(fit=fit, redchi=0.5, data=data, parameters=parameters)
     assert result.fit is fit
     assert result.redchi == 0.5
@@ -62,9 +69,9 @@ def test_model_guess_and_bounds_skip_fixed_parameters(
     quadratic_model: type[Model],
 ) -> None:
     model = quadratic_model(
-        a=Parameter(guess=1.0, bound=Bound(0.0, 5.0)),
-        b=Parameter(guess=9.0, bound=Bound(8.0, 10.0), fixed_value=2.0),
-        c=Parameter(guess=3.0, bound=Bound(-1.0, 4.0)),
+        a=Parameter(guess=1.0, lower_bound=0.0, upper_bound=5.0),
+        b=Parameter(guess=9.0, lower_bound=8.0, upper_bound=10.0, fixed_value=2.0),
+        c=Parameter(guess=3.0, lower_bound=-1.0, upper_bound=4.0),
     )
     assert model.guess == (1.0, 3.0)
     assert model.bounds == ((0.0, -1.0), (5.0, 4.0))
@@ -100,11 +107,11 @@ def test_objective_puts_fixed_value_in_field_position(
 def test_fit_with_fixed_parameter(quadratic_model: type[Model]) -> None:
     model = quadratic_model(b=Parameter(fixed_value=2.0))
     result = model.fit(XYData(x=_X, y=_Y))
-    assert result.parameters["a"].fit.value == pytest.approx(1.0)
-    assert result.parameters["c"].fit.value == pytest.approx(3.0)
-    assert result.parameters["b"].fixed_value == 2.0
-    assert result.parameters["b"].fit.value == 2.0
-    assert np.isnan(result.parameters["b"].fit.stderr)
+    assert result.parameters["a"].value == pytest.approx(1.0)
+    assert result.parameters["c"].value == pytest.approx(3.0)
+    assert result.parameters["b"].constraints.fixed_value == 2.0
+    assert result.parameters["b"].value == 2.0
+    assert np.isnan(result.parameters["b"].stderr)
     assert result.fit.x.size == 2
 
 
@@ -134,9 +141,18 @@ def test_dynamic_model_is_abstract() -> None:
 def test_dynamic_model_guess_and_bounds(component_model: type[DynamicModel]) -> None:
     model = component_model(DynamicParameter(guess=[1.0, 2.0]))
     assert model.guess == (1.0, 2.0)
-    lower, upper = model.bounds
-    assert np.array_equal(lower, [-np.inf, -np.inf])
-    assert np.array_equal(upper, [np.inf, np.inf])
+    assert model.bounds == (-np.inf, np.inf)
+
+
+def test_dynamic_model_bounds_come_from_parameter(
+    component_model: type[DynamicModel],
+) -> None:
+    parameter = DynamicParameter(
+        guess=[1.0, 2.0], lower_bound=[0.0, 1.0], upper_bound=[5.0, 6.0]
+    )
+    lower, upper = component_model(parameter).bounds
+    assert np.array_equal(lower, [0.0, 1.0])
+    assert np.array_equal(upper, [5.0, 6.0])
 
 
 def test_dynamic_model_parameters(component_model: type[DynamicModel]) -> None:
@@ -198,6 +214,21 @@ def test_dynamic_model_fit(component_model: type[DynamicModel]) -> None:
     result = component_model(DynamicParameter(guess=[0.0, 0.0])).fit(data)
 
     weights = result.parameters["dynamic_parameter"]
-    assert isinstance(weights, DynamicParameter)
-    assert np.allclose(weights.fit.value, [2.0, 3.0])
-    assert weights.fit.stderr == pytest.approx([0.0, 0.0], abs=1e-8)
+    assert isinstance(weights, FittedDynamicParameter)
+    assert np.array_equal(weights.constraints.guess, [0.0, 0.0])
+    assert np.allclose(weights.value, [2.0, 3.0])
+    assert weights.stderr == pytest.approx([0.0, 0.0], abs=1e-8)
+
+
+def test_dynamic_model_fit_respects_bounds(
+    component_model: type[DynamicModel],
+) -> None:
+    data = XYData(x=_X, y=2 * _X + 3 * _X**2)
+    parameter = DynamicParameter(
+        guess=[0.0, 0.0], lower_bound=[-np.inf, -np.inf], upper_bound=[np.inf, 2.5]
+    )
+
+    weights = component_model(parameter).fit(data).parameters["dynamic_parameter"]
+
+    assert weights.value[1] == pytest.approx(2.5, abs=1e-6)
+    assert weights.value[0] == pytest.approx(2.0, abs=1e-6)

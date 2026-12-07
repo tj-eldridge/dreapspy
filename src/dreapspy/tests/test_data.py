@@ -3,7 +3,7 @@ from dataclasses import FrozenInstanceError
 import numpy as np
 import pytest
 
-from dreapspy.data import XYData
+from dreapspy.data.xy import XYData
 
 _POINTS = np.linspace(0.0, 1.0, 10)
 _DATASETS = np.vstack([_POINTS, 2 * _POINTS, 3 * _POINTS])
