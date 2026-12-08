@@ -5,7 +5,8 @@ import pytest
 
 from dreapspy.data import ArrayF64
 from dreapspy.data.xy import XYData
-from dreapspy.fit.model import DynamicModel, Model
+from dreapspy.fit.dynamic_model import DynamicModel
+from dreapspy.fit.model import Model
 from dreapspy.fit.parameter import Parameter
 
 

@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from dreapspy.data.xy import XYData
-from dreapspy.fit.model import DynamicModel, Model
+from dreapspy.fit.dynamic_model import DynamicModel
+from dreapspy.fit.model import Model
 from dreapspy.fit.parameter import DynamicParameter, FittedDynamicParameter, Parameter
 
 _X = np.linspace(-2.0, 2.0, 21)
